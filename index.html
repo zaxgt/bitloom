@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bitloom · Draw one pixel at a time.</title>
+<style>
+*{box-sizing:border-box}body{--a:#ffbe65;margin:0;color:#f5f5f7;background:#101114;font:15px/1.5 system-ui,sans-serif}
+main{width:min(1160px,93%);margin:0 auto 32px}header,.row,footer{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{height:82px;border-bottom:1px solid #ffffff20}header strong{letter-spacing:-1px;font-size:23px}
+em{display:inline-block;width:17px;height:20px;background:var(--a);border-radius:60% 10%;margin:0 12px 0 3px;box-shadow:-5px 0 0 #ffffff60}
+a{color:inherit;text-decoration:none}a:hover{color:var(--a)}h1{font-size:clamp(26px,3.8vw,48px);letter-spacing:-.05em;line-height:1.04;margin:36px 0 27px}
+article{display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:20px;align-items:start}
+section,aside{background:#1b1c21;border:1px solid #ffffff16;border-radius:20px;overflow:hidden}
+section{min-height:470px;display:grid;align-content:center;justify-items:center;padding:24px}
+aside{padding:22px;display:grid;gap:17px}small,footer,header a{color:#acafba;font-size:13px}footer{margin-top:20px}footer span{max-width:85%}
+button,input,textarea,select{font:inherit;color:inherit;accent-color:var(--a);min-width:0}button,select,input:not([type=range],[type=checkbox],[type=file]),textarea{background:#272931;border:1px solid #ffffff1e;border-radius:10px;padding:10px 12px}
+button{font-weight:600;cursor:pointer}button:hover,select:hover{border-color:var(--a)}button:active{transform:translateY(1px)}button:disabled{opacity:.42;cursor:default}
+.primary,button[aria-pressed=true]{background:var(--a);color:#111319}input,textarea,select{width:100%}input[type=checkbox]{width:auto}input[type=color]{height:47px}input[type=range]{margin:12px 0 0}label{font-size:14px;display:block}label>input:not([type=checkbox]),label>select{margin-top:7px}output{color:var(--a);float:right}
+.row>*{flex:1}canvas,svg{max-width:100%;height:auto;display:block}textarea{resize:vertical;min-height:95px;font:14px/1.55 monospace}#msg{overflow-wrap:anywhere}input[type=file]{font-size:13px}::file-selector-button{background:#373945;border:0;border-radius:7px;padding:10px;color:white;cursor:pointer;margin-right:10px}
+@media(max-width:760px){article{grid-template-columns:1fr}section{min-height:0;padding:14px}header{height:64px}h1{margin:22px 0}aside{padding:16px}footer{align-items:flex-start}}
+#board{touch-action:none;width:min(100%,65vh);cursor:crosshair;image-rendering:pixelated}#palette{display:grid;grid-template-columns:repeat(8,1fr);gap:4px}#palette button{padding:0;aspect-ratio:1;border-radius:6px}aside button{padding:10px 5px}
+</style>
+<main><header><strong><em></em>Bitloom</strong><a href="https://github.com/zaxgt/bitloom">Source ↗</a></header>
+<h1>Draw one pixel at a time.</h1>
+<article><section><canvas id="board" width="640" height="640"></canvas></section><aside><div id="palette"></div><label>Ink<input type="color" value="#ff9047" id="ink"></label><div class="row"><button id="brush">Pen</button><button id="erase">Erase</button><button id="fill">Fill</button></div><label><input id="mirror" type="checkbox"> Mirror horizontally</label><label><input type="checkbox" checked id="grid"> Show grid</label><div class="row"><button id="undo">Undo</button><button id="redo">Redo</button><button id="clear">Clear</button></div><select aria-label="Export size" id="size"><option>512</option><option>32</option><option>1024</option></select><button class="primary" id="export">Export PNG ↓</button><small role="status" id="msg"></small></aside></article>
+<footer><span>Clear the sample to start fresh. The checkerboard marks transparent pixels and stays out of the exported image.</span><a href="https://github.com/zaxgt">zaxgt ↗</a></footer></main>
+<script>
+'use strict'
+const $=id=>document.getElementById(id)
+const say=text=>$('msg').textContent=text
+function save(blob,ext){
+ const a=document.createElement('a')
+ a.href=URL.createObjectURL(blob);a.download='bitloom.'+ext;a.click()
+ setTimeout(()=>URL.revokeObjectURL(a.href),30000)
+}
+function png(canvas){canvas.toBlob(blob=>blob?save(blob,'png'):say('Export failed. Try a smaller image.'))}
+
+const board=$('board'),g=board.getContext('2d')
+const colors=['#171321','#49355b','#754db5','#b895ed','#f9f2da','#fac366','#ff9047','#e3535f','#b73a71','#247382','#34c7a2','#97edc6','#4575e3','#71c8fc','#9da2bd','#ffffff']
+let pixels=Array(1024).fill(''),undo=[],redo=[],tool='brush',last
+function mode(name){tool=name;for(const id of ['brush','erase','fill'])$(id).setAttribute('aria-pressed',String(id===tool))}
+for(const id of ['brush','erase','fill'])$(id).onclick=()=>mode(id)
+for(const color of colors){
+ const b=document.createElement('button');b.style.background=color;b.title=color;b.setAttribute('aria-label',color)
+ b.onclick=()=>{$('ink').value=color;mode('brush')};$('palette').append(b)
+}
+function render(){
+ for(let i=0;i<1024;i++){
+  const x=i%32,y=i>>5
+  g.fillStyle=pixels[i]||((x+y)%2?'#34323b':'#3e3b46');g.fillRect(x*20,y*20,20,20)
+  if($('grid').checked){g.strokeStyle='#0002';g.strokeRect(x*20,y*20,20,20)}
+ }
+ $('undo').disabled=!undo.length;$('redo').disabled=!redo.length
+}
+function persist(){try{localStorage.setItem('bitloom-v1',JSON.stringify(pixels));say('32 × 32 · Saved on this device')}catch{say('Local save unavailable. Export to keep your work.')}}
+function snapshot(){undo.push(pixels.slice());if(undo.length>80)undo.shift();redo=[]}
+function travel(from,to){if(!from.length)return;to.push(pixels);pixels=from.pop();render();persist()}
+$('undo').onclick=()=>travel(undo,redo);$('redo').onclick=()=>travel(redo,undo)
+$('clear').onclick=()=>{snapshot();pixels.fill('');render();persist()}
+$('grid').onchange=render
+function put(x,y){
+ const i=y*32+x,c=tool==='erase'?'':$('ink').value
+ if(tool!=='fill'){pixels[i]=c;return}
+ const old=pixels[i],todo=[i];if(old===c)return
+ while(todo.length){
+  const k=todo.pop();if(pixels[k]!==old)continue
+  pixels[k]=c
+  if(k%32)todo.push(k-1);if(k%32<31)todo.push(k+1)
+  todo.push(k-32,k+32)
+ }
+}
+function paint(e){
+ const r=board.getBoundingClientRect(),at=t=>Math.max(0,Math.min(31,Math.floor(t*32)))
+ const x=at((e.clientX-r.left)/r.width),y=at((e.clientY-r.top)/r.height)
+ const [a,b]=last||[x,y],n=Math.max(1,Math.abs(a-x),Math.abs(b-y))
+ for(let k=1;k<=n;k++){
+  const u=Math.round(a+(x-a)*k/n),v=Math.round(b+(y-b)*k/n)
+  put(u,v);if($('mirror').checked)put(31-u,v)
+ }
+ last=[x,y];render()
+}
+board.onpointerdown=e=>{if(!e.isPrimary)return;board.setPointerCapture(e.pointerId);snapshot();last=null;paint(e)}
+board.onpointermove=e=>{if(board.hasPointerCapture(e.pointerId)&&tool!=='fill')paint(e)}
+board.onlostpointercapture=persist
+$('export').onclick=()=>{
+ const image=document.createElement('canvas'),s=+$('size').value/32,c=image.getContext('2d')
+ image.width=image.height=s*32
+ pixels.forEach((v,i)=>{if(v){c.fillStyle=v;c.fillRect(i%32*s,(i>>5)*s,s,s)}});png(image)
+}
+try{pixels=JSON.parse(localStorage.getItem('bitloom-v1'))||[]}catch{}
+if(pixels.length!==1024){
+ pixels=Array(1024).fill('')
+ const sprite=['    00      00    ','    060    060    ','    0650000560    ','  00665555556600  ','  06555555555560  ',' 0655005555005560 ',' 0665005555005660 ',' 0665444004445660 ','  06644444444660  ','   006644446600   ','     00000000     ']
+ sprite.forEach((line,y)=>[...line].forEach((v,x)=>{if(v!==' ')pixels[(y+10)*32+x+7]=colors[+v]}))
+}
+mode('brush');render();say('32 × 32 · Ready to draw')
+</script></html>
